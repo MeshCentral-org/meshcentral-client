@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -89,5 +90,40 @@ func TestRouterLinkLogin(t *testing.T) {
 	p := config.Profile{Name: "sso", Server: host}
 	if u, pw, _ := p.GetLoginToken(); u != "~t:u" || pw != "tp" {
 		t.Errorf("stored login token %q/%q", u, pw)
+	}
+}
+
+// A second window checking whether the first gets the links isn't a link.
+func TestListenLinksTwice(t *testing.T) {
+	socket := linkSocket
+	linkSocket = filepath.Join(t.TempDir(), "gui.sock")
+	t.Cleanup(func() { linkSocket = socket })
+	errorTexts := func() (texts []string) {
+		for _, w := range qt.QApplication_TopLevelWidgets() {
+			if w.WindowTitle() == "Error" && w.IsVisible() {
+				texts = append(texts, qt.UnsafeNewQMessageBox(w.UnsafePointer()).Text())
+				w.Close()
+			}
+		}
+		return texts
+	}
+	ui(t, func() {
+		errorTexts() // left by earlier tests
+		win = qt.NewQMainWindow2()
+	})
+	listenLinks()
+	listenLinks()
+	// Handled after the check, so its error is the only one.
+	if !forwardLink("mcrouter://%") {
+		t.Fatal("the first window doesn't listen")
+	}
+	var got []string
+	for deadline := time.Now().Add(5 * time.Second); len(got) == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		mainthread.Wait(func() { got = errorTexts() })
+	}
+	time.Sleep(50 * time.Millisecond)
+	mainthread.Wait(func() { got = append(got, errorTexts()...) })
+	if len(got) != 1 {
+		t.Errorf("errors shown: %q, want only the bad link's", got)
 	}
 }

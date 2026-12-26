@@ -80,6 +80,9 @@ func listenLinks() {
 			link, _ := bufio.NewReader(io.LimitReader(c, 4096)).ReadString('\n')
 			c.Close()
 			link = strings.TrimSpace(link)
+			if link == "" { // a later instance checking for this one, see above
+				continue
+			}
 			mainthread.Start(func() {
 				win.ActivateWindow()
 				win.Raise()
