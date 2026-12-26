@@ -400,3 +400,51 @@ func TestTermWheelSmallSteps(t *testing.T) {
 		}
 	})
 }
+
+// The history setting applies to new and open terminals, a shorter one drops
+// the oldest lines and keeps the view and selection on theirs.
+func TestTermHistorySetting(t *testing.T) {
+	ui(t, func() {
+		if n := newShell(t).emu.Scrollback().MaxLines(); n != 5000 {
+			t.Errorf("default history %d lines", n)
+		}
+		setPref("terminalHistory", "20000")
+		tm := newShell(t)
+		if n := tm.emu.Scrollback().MaxLines(); n != 20000 {
+			t.Errorf("new terminal keeps %d lines", n)
+		}
+		tm.w.Resize(int(80*tm.cw)+1, int(24*tm.ch)+1)
+		tm.relayout()
+		for i := range 6000 {
+			fmt.Fprintf(tm, "line%04d\r\n", i)
+		}
+		tm.scrollBy(500)
+		top := tm.posAt(0, 0)
+		tm.sel.on, tm.sel.a, tm.sel.b = true, top, cellPos{top.line, 8}
+		want := tm.selectionText()
+
+		setPref("terminalHistory", "1000")
+		applyHistory()
+		if n := tm.emu.ScrollbackLen(); n != 1000 {
+			t.Errorf("%d lines left, want 1000", n)
+		}
+		if got := tm.selectionText(); want == "" || got != want || tm.posAt(0, 0) != tm.sel.a || tm.scroll != 500 {
+			t.Errorf("shortening moved the selection from %q to %q, scroll %d", want, got, tm.scroll)
+		}
+
+		tm.scrollBy(500) // the oldest line kept, gone after another cut
+		tm.sel.a, tm.sel.b = cellPos{0, 0}, cellPos{0, 8}
+		tm.setHistory(100)
+		if tm.scroll != 100 || tm.sel.on {
+			t.Errorf("after dropping the lines in view: scroll %d, selected %v", tm.scroll, tm.sel.on)
+		}
+	})
+}
+
+// newShell adds a terminal to the open shells, for the current test's window.
+func newShell(t *testing.T) *term {
+	st := &shellTab{t: newTerm(), title: "test"}
+	shells = append(shells, st)
+	tabs.AddTab2(st.t.w, icon("terminal"), st.title)
+	return st.t
+}

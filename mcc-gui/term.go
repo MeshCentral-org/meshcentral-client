@@ -70,7 +70,7 @@ func (p cellPos) before(o cellPos) bool {
 
 func newTerm() *term {
 	t := &term{emu: vt.NewEmulator(80, 24), in: newByteQueue(), mouseModes: map[ansi.Mode]bool{}, colors: map[uint32]*qt.QColor{}}
-	t.emu.SetScrollbackSize(5000)
+	t.emu.SetScrollbackSize(historyLines())
 	t.emu.SetCallbacks(vt.Callbacks{
 		CursorVisibility: func(v bool) { t.cursorHidden = !v },
 		AltScreen:        func(on bool) { t.altScreen, t.historyReset = on, true },
@@ -336,6 +336,16 @@ func (t *term) syncHistory() {
 		}
 		t.historyAnchorIndex--
 	}
+}
+
+// setHistory changes how many lines are kept, dropping the oldest above that.
+func (t *term) setHistory(lines int) {
+	t.mu.Lock()
+	t.syncHistory()
+	t.emu.SetScrollbackSize(lines)
+	t.syncHistory()
+	t.mu.Unlock()
+	t.w.Update()
 }
 
 func (t *term) clampScroll() {

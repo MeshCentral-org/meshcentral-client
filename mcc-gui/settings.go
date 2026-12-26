@@ -19,8 +19,8 @@ import (
 	"github.com/lexpaval/mesh-central-client-go/internal/meshcentral"
 )
 
-// A setting's choices, by pref value, label and icon (none if ""). The
-// first, value "", is the default.
+// A setting's choices, by pref value, label and icon (none if ""). The one
+// with value "" is the default.
 type choice struct{ value, label, icon string }
 
 var (
@@ -29,6 +29,8 @@ var (
 		{"ssh", "SSH in a terminal", "terminal"}, {"details", "Details", "circle-info"}}
 	desktopInputs = []choice{{"", "Input on", ""}, {"off", "View only", ""}, {"last", "Input as last left", ""}}
 	windowsShells = []choice{{"", "Command prompt", ""}, {"powershell", "PowerShell", ""}}
+	// No unlimited, a line takes up to several KB and output can be endless.
+	terminalHistories = []choice{{"1000", "1,000 lines", ""}, {"", "5,000 lines", ""}, {"20000", "20,000 lines", ""}, {"50000", "50,000 lines", ""}}
 )
 
 // defaultShell is the protocol the Shell action opens on d: PowerShell on
@@ -38,6 +40,24 @@ func defaultShell(d meshcentral.Device) int {
 		return 6
 	}
 	return 1
+}
+
+// historyLines is how many lines a terminal keeps to scroll back to, by the
+// "terminalHistory" pref.
+func historyLines() int {
+	if n, err := strconv.Atoi(pref("terminalHistory")); err == nil && n > 0 {
+		return n
+	}
+	return 5000
+}
+
+// applyHistory puts the "terminalHistory" pref in place in the open
+// terminals. Only for a pick in Settings: another profile's shorter history
+// shouldn't drop the output of tabs left open.
+func applyHistory() {
+	for _, st := range shells {
+		st.t.setHistory(historyLines())
+	}
 }
 
 // desktopInputStart is whether a new desktop tab starts with Input on, by
@@ -386,6 +406,9 @@ func (sp *settingsPage) build() {
 	devices := section("Devices")
 	devices.AddRow3("Double-click a device", combo("deviceAction", deviceActions, nil).QWidget)
 	devices.AddRow3("Shell on Windows", combo("windowsShell", windowsShells, nil).QWidget)
+	history := combo("terminalHistory", terminalHistories, applyHistory)
+	history.SetToolTip("How far back each terminal scrolls. Longer histories take more memory as they fill,\n50,000 lines can reach a few hundred MB per terminal. A shorter one drops the oldest lines of open terminals.")
+	devices.AddRow3("Terminal history", history.QWidget)
 	devices.AddRow3("Start desktops with", combo("desktopInput", desktopInputs, nil).QWidget)
 	updates := qt.NewQCheckBox3("Check for new releases once a day")
 	updates.SetToolTip("Asks GitHub for the latest release and shows a newer one beside the Settings button")
