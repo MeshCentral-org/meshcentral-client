@@ -2248,7 +2248,7 @@ func showAbout() {
 
 	desc := qt.NewQLabel3("Desktop client for MeshCentral: shells, files, remote desktop and port routes\nto your devices, sharing profiles and 2FA login with the mcc CLI.")
 	// Release notes of this version when it's a release, the list otherwise.
-	const repo = "https://github.com/lexpaval/mesh-central-client-go"
+	const repo = "https://github.com/MeshCentral-org/meshcentral-client"
 	notes := repo + "/releases"
 	if releaseTag.MatchString(version) {
 		notes += "/tag/" + version

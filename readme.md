@@ -214,7 +214,7 @@ The button is also hidden for accounts with the **No Tools (MeshCmd/Router)** ri
 
 ## Install
 
-Packages for each release are on the [Releases](https://github.com/lexpaval/mesh-central-client-go/releases) page, along with the standalone `mcc` CLI for each platform.
+Packages for each release are on the [Releases](https://github.com/MeshCentral-org/meshcentral-client/releases) page, along with the standalone `mcc` CLI for each platform.
 
 - **Linux:** `.AppImage` for amd64 and arm64, glibc 2.39+ (Ubuntu 24.04, Debian 13 or newer). `chmod +x` and run. Updates through Gear Lever or AppImageUpdate.
 - **Windows:** per-user `.msi`, no admin rights required, adds `mcc` to `PATH`. A portable `.zip` with the app and `mcc` is also available.

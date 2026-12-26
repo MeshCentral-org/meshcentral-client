@@ -124,7 +124,7 @@ chmod +x "$tools/appimagetool"
 # release's .zsync for this architecture, which the bundled zsyncmake
 # writes to the current directory.
 (cd "$output" && ARCH=$runtime "$tools/squashfs-root/AppRun" --no-appstream \
-	-u "gh-releases-zsync|lexpaval|mesh-central-client-go|latest|mcc-gui-linux-$arch-*.AppImage.zsync" \
+	-u "gh-releases-zsync|MeshCentral-org|meshcentral-client|latest|mcc-gui-linux-$arch-*.AppImage.zsync" \
 	--runtime-file "$tools/runtime" "$app" "$image")
 mv "$output/$image.zsync" "$bin.AppImage.zsync"
 mv "$output/$image" "$bin.AppImage"
