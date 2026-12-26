@@ -303,3 +303,100 @@ func TestTermBlankHistoryDropsAmbiguousSelection(t *testing.T) {
 		}
 	})
 }
+
+// A drag held past the top scrolls into the history and selects more than a
+// screen, Shift+click does the same without dragging.
+func TestTermSelectsAcrossPages(t *testing.T) {
+	tm := newTestTerm(t)
+	mainthread.Wait(func() {
+		var want []string
+		for i := range 100 {
+			want = append(want, fmt.Sprintf("line%03d", i))
+		}
+		tm.Write([]byte(strings.Join(want, "\r\n")))
+		send := func(kind int, x, y float64, mods qt.KeyboardModifier) {
+			typ, btn := qt.QEvent__MouseButtonPress, qt.LeftButton
+			switch kind {
+			case moveEvent:
+				typ, btn = qt.QEvent__MouseMove, qt.NoButton
+			case releaseEvent:
+				typ = qt.QEvent__MouseButtonRelease
+			}
+			p := qt.NewQPointF3(x, y)
+			defer p.Delete()
+			e := qt.NewQMouseEvent2(typ, p, p, btn, qt.LeftButton, mods)
+			defer e.Delete()
+			tm.mouse(e, kind)
+		}
+		bottom := float64(tm.rows)*tm.ch - 1
+		check := func(how string) {
+			t.Helper()
+			if got := tm.selectionText(); got != strings.Join(want, "\n") {
+				t.Errorf("%s selected %d lines, want %d", how, strings.Count(got, "\n")+1, len(want))
+			}
+		}
+
+		send(pressEvent, 7*tm.cw+1, bottom, 0)
+		send(moveEvent, 0, -5*tm.ch, 0)
+		if !tm.dragScroll.IsActive() {
+			t.Error("dragging past the top doesn't scroll")
+		}
+		for range 50 {
+			tm.dragScrollTick()
+		}
+		check("dragging up")
+		send(moveEvent, 0, tm.ch, 0)
+		if tm.dragScroll.IsActive() {
+			t.Error("still scrolling with the pointer back inside")
+		}
+		send(moveEvent, 0, 0, 0)
+		send(releaseEvent, 0, 0, 0)
+		check("releasing")
+
+		// Click at the top of the history, page down, Shift+click at the end.
+		send(pressEvent, 0, 0, 0)
+		send(releaseEvent, 0, 0, 0)
+		tm.scrollBy(-1000)
+		if tm.sel.on || tm.scroll != 0 {
+			t.Errorf("scrolling after a click: selected %v, scroll %d", tm.sel.on, tm.scroll)
+		}
+		send(pressEvent, 7*tm.cw-1, bottom, qt.ShiftModifier)
+		send(releaseEvent, 7*tm.cw-1, bottom, qt.ShiftModifier)
+		check("Shift+click")
+
+		// Scrolling with the button held extends the selection too.
+		send(pressEvent, 7*tm.cw+1, bottom, 0)
+		send(moveEvent, 0, 0, 0)
+		tm.scrollBy(1000)
+		check("scrolling while dragging")
+
+		// A shell that asks for the mouse midway doesn't get the drag's release.
+		tm.Write([]byte("\x1b[?1000h"))
+		send(releaseEvent, 0, 0, 0)
+		if tm.sel.dragging || tm.dragScroll.IsActive() {
+			t.Error("drag didn't end")
+		}
+		check("releasing in mouse mode")
+	})
+}
+
+// Touchpads send a line's movement in several small steps.
+func TestTermWheelSmallSteps(t *testing.T) {
+	tm := newTestTerm(t)
+	tm.Write([]byte(strings.Repeat("line\r\n", 100)))
+	mainthread.Wait(func() {
+		p := qt.NewQPointF3(1, 1)
+		defer p.Delete()
+		none, step := qt.NewQPoint(), qt.NewQPoint2(0, 15)
+		defer none.Delete()
+		defer step.Delete()
+		for range 8 {
+			e := qt.NewQWheelEvent(p, p, *none, *step, qt.NoButton, 0, qt.NoScrollPhase, false)
+			tm.wheel(e)
+			e.Delete()
+		}
+		if tm.scroll != 3 {
+			t.Errorf("a notch in small steps scrolled %d lines, want 3", tm.scroll)
+		}
+	})
+}

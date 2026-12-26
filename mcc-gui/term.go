@@ -49,13 +49,17 @@ type term struct {
 	font, bold     *qt.QFont
 	cw, ch, ascent float64
 	scroll         int // lines scrolled back into the history, 0 is live
+	wheelRest      int // wheel movement short of a line, touchpads send little at a time
 	sel            struct {
 		on, dragging bool
+		anchored     bool    // a is where the last click was, Shift+click selects from it
 		a, b         cellPos // in lines of history+screen
+		x, y         float64 // the pointer while dragging, may be outside the widget
 	}
-	pending atomic.Bool // a repaint is queued
-	closed  bool
-	colors  map[uint32]*qt.QColor
+	dragScroll *qt.QTimer  // scrolls while a drag is held past the top or bottom
+	pending    atomic.Bool // a repaint is queued
+	closed     bool
+	colors     map[uint32]*qt.QColor
 }
 
 type cellPos struct{ line, col int }
@@ -128,6 +132,13 @@ func newTerm() *term {
 	t.w.OnMousePressEvent(func(_ func(*qt.QMouseEvent), e *qt.QMouseEvent) { t.mouse(e, pressEvent) })
 	t.w.OnMouseMoveEvent(func(_ func(*qt.QMouseEvent), e *qt.QMouseEvent) { t.mouse(e, moveEvent) })
 	t.w.OnMouseReleaseEvent(func(_ func(*qt.QMouseEvent), e *qt.QMouseEvent) { t.mouse(e, releaseEvent) })
+	t.dragScroll = qt.NewQTimer2(t.w.QObject)
+	t.dragScroll.SetInterval(50)
+	t.dragScroll.OnTimeout(t.dragScrollTick)
+	t.w.OnHideEvent(func(super func(*qt.QHideEvent), e *qt.QHideEvent) { // the release won't arrive
+		super(e)
+		t.sel.dragging = false
+	})
 	t.w.OnWheelEvent(func(_ func(*qt.QWheelEvent), e *qt.QWheelEvent) { t.wheel(e) })
 	t.w.OnContextMenuEvent(func(_ func(*qt.QContextMenuEvent), e *qt.QContextMenuEvent) {
 		if t.appMouse() && e.Modifiers()&qt.ShiftModifier == 0 {
@@ -209,6 +220,7 @@ func (t *term) close() {
 		return
 	}
 	t.closed = true
+	t.dragScroll.Stop()
 	t.finish()
 	t.bold.Delete()
 	for _, c := range t.colors {
@@ -297,20 +309,20 @@ func (t *term) syncHistory() {
 		if t.scroll > 0 {
 			t.scroll = n
 		}
-		t.sel.on, t.sel.dragging = false, false
+		t.sel.on, t.sel.dragging, t.sel.anchored = false, false, false
 	}
 	if t.historyReset {
 		t.scroll = 0
-		t.sel.on, t.sel.dragging = false, false
+		t.sel.on, t.sel.dragging, t.sel.anchored = false, false, false
 	} else {
 		if t.scroll > 0 {
 			t.scroll += max(0, n-t.historyLen+dropped)
 		}
-		if t.sel.on || t.sel.dragging {
+		if t.sel.on || t.sel.anchored {
 			t.sel.a.line -= dropped
 			t.sel.b.line -= dropped
 			if t.sel.a.line < 0 || t.sel.b.line < 0 {
-				t.sel.on, t.sel.dragging = false, false
+				t.sel.on, t.sel.dragging, t.sel.anchored = false, false, false
 			}
 		}
 	}
@@ -331,6 +343,18 @@ func (t *term) clampScroll() {
 	defer t.mu.Unlock()
 	t.syncHistory()
 	t.scroll = min(max(t.scroll, 0), t.emu.ScrollbackLen())
+}
+
+// scrollBy moves the view into the history, or back for a negative d. A
+// selection being dragged follows the pointer.
+func (t *term) scrollBy(d int) {
+	t.clampScroll() // new output first, it moves a view that's scrolled back
+	t.scroll += d
+	t.clampScroll()
+	if t.sel.dragging {
+		t.dragTo(t.sel.x, t.sel.y)
+	}
+	t.w.Update()
 }
 
 // cellAt returns the cell on a line of history+screen, locked by the caller.
@@ -571,9 +595,7 @@ func (t *term) key(e *qt.QKeyEvent) bool {
 		if k == int(qt.Key_PageDown) {
 			d = -d
 		}
-		t.scroll += d
-		t.clampScroll()
-		t.w.Update()
+		t.scrollBy(d)
 		return true
 	}
 
@@ -639,15 +661,17 @@ func (t *term) cellFromPos(x, y float64) (col, row int) {
 }
 
 // mouse forwards to the shell when it asked for the mouse (Shift selects
-// anyway), otherwise it selects text: releasing sets the primary selection,
-// the middle button pastes it.
+// anyway), otherwise it selects text: dragging past the top or bottom scrolls,
+// Shift+click extends the selection to it, releasing sets the primary
+// selection, the middle button pastes it.
 func (t *term) mouse(e *qt.QMouseEvent, kind int) {
 	pos := e.Position()
 	col, row := t.cellFromPos(pos.X(), pos.Y())
 	if kind == pressEvent {
 		t.w.SetFocus()
 	}
-	if t.appMouse() && e.Modifiers()&qt.ShiftModifier == 0 {
+	shift, app := e.Modifiers()&qt.ShiftModifier != 0, t.appMouse()
+	if app && !shift && !t.sel.dragging {
 		btn := vt.MouseNone
 		switch e.Button() {
 		case qt.LeftButton:
@@ -681,28 +705,76 @@ func (t *term) mouse(e *qt.QMouseEvent, kind int) {
 		return
 	}
 
-	t.mu.Lock()
-	t.syncHistory()
-	at := cellPos{t.emu.ScrollbackLen() - t.scroll + row, col}
-	t.mu.Unlock()
 	switch {
 	case kind == pressEvent && e.Button() == qt.LeftButton:
-		t.sel.on, t.sel.dragging, t.sel.a, t.sel.b = false, true, at, at
+		at := t.posAt(col, row)
+		// Shift is taken when the shell has the mouse, it starts a selection there.
+		if shift && !app && t.sel.anchored {
+			t.sel.dragging = true
+			t.dragTo(pos.X(), pos.Y())
+			return
+		}
+		t.sel.on, t.sel.dragging, t.sel.anchored, t.sel.a, t.sel.b = false, true, true, at, at
+		t.sel.x, t.sel.y = pos.X(), pos.Y()
 		t.w.Update()
 	case kind == pressEvent && e.Button() == qt.MiddleButton:
 		t.paste(qt.QClipboard__Selection)
 	case kind == moveEvent && t.sel.dragging:
-		// Past the right half of a cell takes it in.
-		if pos.X()-float64(col)*t.cw > t.cw/2 {
-			at.col++
+		t.dragTo(pos.X(), pos.Y())
+		if t.dragScrollLines() == 0 {
+			t.dragScroll.Stop()
+		} else if !t.dragScroll.IsActive() {
+			t.dragScroll.Start2()
 		}
-		t.sel.b, t.sel.on = at, at != t.sel.a
-		t.w.Update()
-	case kind == releaseEvent && t.sel.dragging:
+	case kind == releaseEvent && e.Button() == qt.LeftButton && t.sel.dragging:
 		t.sel.dragging = false
+		t.dragScroll.Stop()
 		if s := t.selectionText(); s != "" {
 			qt.QGuiApplication_Clipboard().SetText2(s, qt.QClipboard__Selection)
 		}
+	}
+}
+
+// posAt returns the position in history+screen of a cell in view.
+func (t *term) posAt(col, row int) cellPos {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.syncHistory()
+	return cellPos{t.emu.ScrollbackLen() - t.scroll + row, col}
+}
+
+// dragTo extends the selection to the pointer.
+func (t *term) dragTo(x, y float64) {
+	col, row := t.cellFromPos(x, y)
+	at := t.posAt(col, row)
+	// Past the right half of a cell takes it in.
+	if x-float64(col)*t.cw > t.cw/2 {
+		at.col++
+	}
+	t.sel.x, t.sel.y = x, y
+	t.sel.b, t.sel.on = at, at != t.sel.a
+	t.w.Update()
+}
+
+// dragScrollLines returns how far to scroll for a drag held past the top or
+// bottom, faster further out, 0 inside.
+func (t *term) dragScrollLines() int {
+	switch bottom := float64(t.rows) * t.ch; {
+	case t.sel.y < 0:
+		return 1 + int(-t.sel.y/t.ch)
+	case t.sel.y >= bottom:
+		return -1 - int((t.sel.y-bottom)/t.ch)
+	}
+	return 0
+}
+
+func (t *term) dragScrollTick() {
+	if !t.sel.dragging {
+		t.dragScroll.Stop()
+		return
+	}
+	if !t.onAltScreen() {
+		t.scrollBy(t.dragScrollLines())
 	}
 }
 
@@ -710,7 +782,9 @@ func (t *term) wheel(e *qt.QWheelEvent) {
 	t.mu.Lock()
 	t.syncHistory()
 	t.mu.Unlock()
-	d := e.AngleDelta().Y() / 40 // 3 lines a notch
+	t.wheelRest += e.AngleDelta().Y()
+	d := t.wheelRest / 40 // 3 lines a notch
+	t.wheelRest -= d * 40
 	if d == 0 {
 		return
 	}
@@ -736,9 +810,7 @@ func (t *term) wheel(e *qt.QWheelEvent) {
 		})
 		return
 	}
-	t.scroll += d
-	t.clampScroll()
-	t.w.Update()
+	t.scrollBy(d)
 }
 
 func abs(n int) int {
