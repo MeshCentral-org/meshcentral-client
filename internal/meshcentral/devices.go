@@ -52,7 +52,6 @@ func parseNode(meshID string, node map[string]interface{}) (d Device, ok bool) {
 		Id:          text("_id"),
 		Name:        text("rname"),
 		DisplayName: text("name"),
-		OS:          text("osdesc"),
 		IP:          text("ip"),
 		Icon:        num("icon"),
 		Conn:        num("conn"),
@@ -66,6 +65,7 @@ func parseNode(meshID string, node map[string]interface{}) (d Device, ok bool) {
 		Sessions:    parseSessions(node["sessions"]),
 		Ports:       Ports{SSH: num("sshport"), RDP: num("rdpport"), VNC: num("rfbport"), HTTP: num("httpport"), HTTPS: num("httpsport")},
 	}
+	d.OS, d.BaseOS = NodeOS(node)
 	if agent := obj(node["agent"]); agent != nil {
 		d.Agent, d.AgentTag, d.Caps = true, str(agent["tag"]), -1
 		if caps, ok := agent["caps"].(float64); ok {
@@ -87,6 +87,39 @@ func parseNode(meshID string, node map[string]interface{}) (d Device, ok bool) {
 	}
 	d.SSHSaved = num("ssh") != 0 // the kind of login, only for this user
 	return d, d.Id != ""
+}
+
+// NodeOS is a node's OS as reported and by its agent's type. Not every agent
+// reports one, a phone's doesn't, desc is the type's then. Devices without an
+// agent have the type picked when they were added.
+func NodeOS(node map[string]interface{}) (desc, base string) {
+	id, _ := obj(node["agent"])["id"].(float64)
+	base = agentOS(int(id))
+	return cmp.Or(str(node["osdesc"]), base), base
+}
+
+// agentOS is the OS an agent type runs on, by the server's list of agents, ""
+// for types of any or an unknown one.
+func agentOS(id int) string {
+	switch id {
+	case 1, 2, 3, 4, 21, 22, 34, 42, 43:
+		return "Windows"
+	case 5, 6, 7, 8, 9, 10, 13, 15, 18, 19, 20, 24, 25, 26, 27, 28, 32, 33, 35, 36, 40, 41, 44, 45:
+		return "Linux"
+	case 11, 16, 29:
+		return "macOS"
+	case 12, 14:
+		return "Android"
+	case 17:
+		return "ChromeOS"
+	case 30:
+		return "FreeBSD"
+	case 37:
+		return "OpenBSD"
+	case 46:
+		return "iOS"
+	}
+	return ""
 }
 
 func handleMeshesCommand(command map[string]interface{}) {

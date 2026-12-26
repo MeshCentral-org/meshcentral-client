@@ -900,9 +900,9 @@ func updateDeviceBar() {
 func itemID(idx *qt.QModelIndex) string { return idx.DataWithRole(int(qt.UserRole)).ToString() }
 
 // shellMenu offers the shells of a Windows device, nil for others, which
-// have one.
+// have one, as do those without an agent (SSH).
 func shellMenu(d meshcentral.Device) *qt.QMenu {
-	if !strings.Contains(strings.ToLower(d.OS), "windows") {
+	if d.Local || !strings.Contains(strings.ToLower(d.OS), "windows") {
 		return nil
 	}
 	m := qt.NewQMenu2()
@@ -1669,7 +1669,7 @@ func treeRowData(id string) rowData {
 	rd := rowData{
 		title: deviceName(d),
 		sub:   strings.Join(slices.DeleteFunc([]string{d.Name, d.IP, d.OS}, func(s string) bool { return s == "" }), " · "),
-		icon:  osIconName(d.OS),
+		icon:  osIconName(d.OS, d.BaseOS),
 	}
 	if d.Local {
 		rd.sub = strings.TrimPrefix(rd.sub+" · no agent", " · ")

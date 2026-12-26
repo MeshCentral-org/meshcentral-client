@@ -172,8 +172,7 @@ func (dv *detailsTab) render() {
 	for _, s := range dv.info.Sections() {
 		name := sectionIcons[s.Title]
 		if s.Title == "Operating System" {
-			os, _ := dv.info.Node["osdesc"].(string)
-			name = osIconName(os)
+			name = osIconName(meshcentral.NodeOS(dv.info.Node))
 		}
 		heading := esc(s.Title)
 		if name != "" {

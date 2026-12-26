@@ -156,10 +156,11 @@ func appIcon() *qt.QIcon {
 	return qt.NewQIcon2(pm)
 }
 
-// osIconName picks the icon for an OS description. Android comes before
+// osIconName picks the icon for an OS description, the one for base, the OS
+// its agent is for, where it names none with an icon. Android comes before
 // Linux, which its description can mention; iOS and iPadOS are whole words,
 // so "bios" isn't one.
-func osIconName(desc string) string {
+func osIconName(desc, base string) string {
 	s := strings.ToLower(desc)
 	words := strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	if slices.ContainsFunc(words, func(w string) bool { return w == "ios" || w == "ipados" || w == "iphone" || w == "ipad" }) {
@@ -168,11 +169,14 @@ func osIconName(desc string) string {
 	for _, m := range [][2]string{
 		{"android", "android"}, {"windows", "windows"}, {"raspbian", "raspberry-pi"}, {"raspberry", "raspberry-pi"},
 		{"ubuntu", "ubuntu"}, {"fedora", "fedora"}, {"debian", "debian"}, {"suse", "opensuse"}, {"red hat", "redhat"},
-		{"rhel", "redhat"}, {"macos", "apple"}, {"mac os", "apple"}, {"darwin", "apple"}, {"linux", "linux"},
+		{"rhel", "redhat"}, {"macos", "apple"}, {"mac os", "apple"}, {"darwin", "apple"}, {"linux", "linux"}, {"chromeos", "linux"},
 	} {
 		if strings.Contains(s, m[0]) {
 			return m[1]
 		}
+	}
+	if base != "" {
+		return osIconName(base, "")
 	}
 	return "server"
 }

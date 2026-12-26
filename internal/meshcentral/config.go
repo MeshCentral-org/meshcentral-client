@@ -19,7 +19,8 @@ type Device struct {
 	Id          string
 	Name        string // Hostname (rname)
 	DisplayName string // Custom name from MeshCentral
-	OS          string
+	OS          string // as reported, else BaseOS
+	BaseOS      string // by the agent's type: Windows, Linux, macOS and such, "" if unknown
 	IP          string
 	Icon        int
 	Conn        int

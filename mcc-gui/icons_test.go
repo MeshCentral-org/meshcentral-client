@@ -20,7 +20,7 @@ func TestOSIconName(t *testing.T) {
 		"Linux with a BIOS":                     "linux",
 		"":                                      "server",
 	} {
-		got := osIconName(desc)
+		got := osIconName(desc, "")
 		if got != want {
 			t.Errorf("%q: %s, want %s", desc, got, want)
 		}
@@ -31,6 +31,26 @@ func TestOSIconName(t *testing.T) {
 		}
 		if img := rasterize(src, 16, color.NRGBA{A: 0xff}); img == nil || !slices.ContainsFunc(img.Pix, func(b byte) bool { return b != 0 }) {
 			t.Errorf("icon %s draws nothing", got)
+		}
+	}
+}
+
+// An OS without an icon of its own gets that of its agent's.
+func TestOSIconNameByAgent(t *testing.T) {
+	for _, c := range []struct{ desc, base, want string }{
+		{"NixOS 25.11", "Linux", "linux"},
+		{"Pop!_OS 24.04", "Linux", "linux"},
+		{"Ubuntu 24.04.1 LTS", "Linux", "ubuntu"},
+		{"Hyper-V Server", "Windows", "windows"},
+		{"Windows", "Windows", "windows"},
+		{"macOS", "macOS", "apple"},
+		{"iOS", "iOS", "apple"},
+		{"Android", "Android", "android"},
+		{"ChromeOS", "ChromeOS", "linux"},
+		{"FreeBSD", "FreeBSD", "server"},
+	} {
+		if got := osIconName(c.desc, c.base); got != c.want {
+			t.Errorf("%q on %q: %s, want %s", c.desc, c.base, got, c.want)
 		}
 	}
 }

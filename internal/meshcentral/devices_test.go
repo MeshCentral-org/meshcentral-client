@@ -184,7 +184,7 @@ func TestHandleEventCommand(t *testing.T) {
 	if e := got[0]; e.Action != "nodeconnect" || e.NodeID != "node//1" || e.Conn != 1 || e.Pwr != 1 || e.Device != nil {
 		t.Errorf("nodeconnect: %+v", e)
 	}
-	want := Device{Id: "node//2", Name: "bench", DisplayName: "Bench", OS: "Fedora", IP: "192.0.2.1", MeshID: "mesh//1", Group: "Lab",
+	want := Device{Id: "node//2", Name: "bench", DisplayName: "Bench", OS: "Fedora", BaseOS: "Linux", IP: "192.0.2.1", MeshID: "mesh//1", Group: "Lab",
 		Desc: "Rack 2", Tags: []string{"lab", "ci"}, Users: []string{"alice"}, Agent: true, AgentTag: "rack", Caps: 15, AMT: true, AMTState: "2",
 		WSC: &WSC{AV: "OK", Firewall: "OFF"}}
 	if e := got[1]; e.NodeID != "node//2" || e.Device == nil || !reflect.DeepEqual(*e.Device, want) {
@@ -195,6 +195,38 @@ func TestHandleEventCommand(t *testing.T) {
 	}
 	if e := got[3]; e.Device != nil {
 		t.Errorf("addnode without a group: %+v", e.Device)
+	}
+}
+
+// An agent that reports no OS has it by its type, one that does keeps both.
+func TestParseNodeOS(t *testing.T) {
+	for _, c := range []struct{ node, os, base string }{
+		{`{"_id": "n", "agent": {"id": 14}}`, "Android", "Android"},
+		{`{"_id": "n", "agent": {"id": 46}}`, "iOS", "iOS"},
+		{`{"_id": "n", "agent": {"id": 14}, "osdesc": "Android 16"}`, "Android 16", "Android"},
+		{`{"_id": "n", "agent": {"id": 6}, "osdesc": "NixOS 25.11"}`, "NixOS 25.11", "Linux"},
+		{`{"_id": "n", "mtype": 3, "agent": {"id": 4, "caps": 0}}`, "Windows", "Windows"},
+		{`{"_id": "n", "agent": {"id": 23}}`, "", ""}, // NodeJS, on any OS
+		{`{"_id": "n", "osdesc": "Fedora"}`, "Fedora", ""},
+		{`{"_id": "n"}`, "", ""},
+	} {
+		var m map[string]any
+		json.Unmarshal([]byte(c.node), &m)
+		if d, _ := parseNode("mesh//a", m); d.OS != c.os || d.BaseOS != c.base {
+			t.Errorf("%s: OS %q on %q, want %q on %q", c.node, d.OS, d.BaseOS, c.os, c.base)
+		}
+	}
+	// The names say the same where they name an OS, but for 9, a Linux agent
+	// the web UI calls Android.
+	for id, name := range agentNames {
+		for _, os := range []string{"Windows", "Linux", "macOS", "Android", "ChromeOS", "FreeBSD", "OpenBSD", "iOS"} {
+			if id != 9 && strings.Contains(name, os) && agentOS(id) != os {
+				t.Errorf("agent %d, %s, is on %q", id, name, agentOS(id))
+			}
+		}
+		if agentOS(id) == "" && name != "Unknown" && name != "NodeJS" {
+			t.Errorf("agent %d, %s, has no OS", id, name)
+		}
 	}
 }
 

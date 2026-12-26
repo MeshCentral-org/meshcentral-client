@@ -262,7 +262,8 @@ func (info *DeviceInfo) Sections() []DetailSection {
 	win, linux, darwin := obj(hw["windows"]), obj(hw["linux"]), obj(hw["darwin"])
 	osinfo := obj(win["osinfo"])
 	g.add("Description", str(osinfo["Description"]))
-	g.add("Version", str(node["osdesc"]))
+	desc, _ := NodeOS(node)
+	g.add("Version", desc)
 	g.add("Build Number", str(osinfo["BuildRevision"]))
 	if a := str(osinfo["OSArchitecture"]); strings.HasPrefix(a, "32") {
 		g.add("Architecture", "32-bit")

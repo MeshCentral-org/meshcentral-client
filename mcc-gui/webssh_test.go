@@ -36,6 +36,9 @@ func TestLocalDevice(t *testing.T) {
 		if got := titles(devices[0]); !slices.Equal(got, append([]string{"SSH"}, routes...)) {
 			t.Errorf("actions %q", got)
 		}
+		if shellMenu(meshcentral.Device{OS: "Windows", Local: true}) != nil {
+			t.Error("a Windows device without an agent offers more than SSH")
+		}
 		devices[0].SSHSaved = true
 		if got := titles(devices[0]); !slices.Equal(got, append([]string{"SSH", "SSH with another login…", "Forget SSH login…"}, routes...)) {
 			t.Errorf("actions with a kept login %q", got)
